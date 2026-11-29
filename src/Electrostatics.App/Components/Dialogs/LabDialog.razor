@@ -1,0 +1,38 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<dialog class="lab-dialog @Class" aria-labelledby="@heading" @ref="element">
+    <header>
+        <h2 id="@heading">@Title</h2>
+        <IconButton Icon="x" Label="Cerrar diálogo" Class="dialog-dismiss icon-button" Clicked="Closed" />
+    </header>
+    <div class="dialog-content panel-scroll">@ChildContent</div>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback Closed { get; set; }
+
+    private readonly string heading = $"dialog-{Guid.NewGuid():N}";
+    private ElementReference element;
+    private IJSObjectReference? module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/browser-ui.js");
+        await module.InvokeVoidAsync("openDialog", element);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (module is not null)
+        {
+            await module.InvokeVoidAsync("closeDialog", element);
+            await module.DisposeAsync();
+        }
+    }
+}

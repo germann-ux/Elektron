@@ -133,4 +133,23 @@ public sealed class SceneEditorTests
         editor.SetTool(SceneTool.CreateProbe);
         Assert.Equal(SceneTool.CreateProbe, editor.Tool);
     }
+
+    [Fact]
+    public void CombinedGesturePublishesOneCameraRevisionOutsideEditHistory()
+    {
+        var editor = new SceneEditor(Scene.Create());
+        var viewport = new Viewport(360, 608);
+        var original = editor.Snapshot;
+        var previousMidpoint = new Vector2D(160, 230);
+        var midpoint = new Vector2D(183, 203);
+        var anchor = original.Scene.Camera.ToWorld(previousMidpoint, viewport);
+        var camera = original.Scene.Camera.Pan(midpoint - previousMidpoint, viewport).ZoomAt(1.5, midpoint, viewport);
+        editor.Navigate(camera);
+
+        Assert.Equal(original.Revision + 1, editor.Snapshot.Revision);
+        Assert.InRange((camera.ToWorld(midpoint, viewport) - anchor).Length, 0, 1e-10);
+        Assert.False(editor.CanUndo);
+        Assert.Throws<SceneValidationException>(() => editor.Navigate(camera with { PixelsPerMeter = 0 }));
+        Assert.Equal(camera, editor.Snapshot.Scene.Camera);
+    }
 }

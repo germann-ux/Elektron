@@ -1,0 +1,30 @@
+<footer class="lab-status" aria-label="Estado del laboratorio">
+    <span class="status-scale">@PhysicalText.Number(Workspace.Scene.Camera.PixelsPerMeter) px/m</span>
+    <span class="status-position" title="Coordenadas del puntero">X @(Pointer is { } p ? PhysicalText.Number(p.X) : "—") · Y @(Pointer is { } q ? PhysicalText.Number(q.Y) : "—") m</span>
+    <span class="status-count">@Count(Workspace.Scene.Charges.Length, "carga") · @Count(Workspace.Scene.Probes.Length, "sonda")</span>
+    <span class="status-spacer"></span>
+    <span title="Estado de conexión"><Icon Name="@(Online ? "wifi" : "wifi-off")" /> @(Online ? "En línea" : "Sin red")</span>
+    <span class="status-offline" title="Disponibilidad sin conexión">@(Cached ? "Sin conexión disponible" : "Caché sin confirmar")</span>
+    <span class="save-status" title="@Workspace.SaveStatus.Error?.Message">@SaveText</span>
+</footer>
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    private Vector2D? Pointer { get; set; }
+    [Parameter] public bool Online { get; set; }
+    [Parameter] public bool Cached { get; set; }
+    public void SetPointer(Vector2D? point)
+    {
+        Pointer = point;
+        StateHasChanged();
+    }
+    private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+
+    private string SaveText => Workspace.SaveStatus.State switch
+    {
+        AutosaveState.Pending => "Guardando…",
+        AutosaveState.Saved => "Autoguardado",
+        AutosaveState.Failed => "Error de guardado",
+        _ => "Sin cambios"
+    };
+}

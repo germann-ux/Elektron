@@ -1,0 +1,23 @@
+<details class="scientific-legend">
+    <summary><Icon Name="layers" /> <span>Leyenda científica</span></summary>
+    <div class="legend-content">
+        <div class="marker-legend"><span class="positive">+ positiva</span><span class="negative">− negativa</span><span>0 nula</span><span class="probe">◇ sonda</span></div>
+        @foreach (var item in LegendText.Layers.Where(x => Display.EnabledLayers.HasFlag(x.Layer)))
+        {
+            <div class="legend-row">
+                <span class="legend-symbol @item.Style" aria-hidden="true">@item.Symbol</span>
+                <div><strong>@item.Name</strong><small>@LegendText.Detail(item.Layer, Display, Presentation)</small></div>
+            </div>
+            @if (item.Layer == Layer.PotentialMap)
+            {
+                <div class="potential-gradient" role="img" aria-label="Potencial negativo, cero y positivo"></div>
+            }
+        }
+        <small>El tamaño de los marcadores es gráfico. Las capas son aproximaciones visuales.</small>
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public DisplaySettings Display { get; set; } = default!;
+    [Parameter, EditorRequired] public CanvasPresentation Presentation { get; set; } = new();
+}

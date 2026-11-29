@@ -1,0 +1,7 @@
+@inject NavigationManager Navigation
+
+<span aria-hidden="true" class="lab-icon" style="--icon: url('@(Navigation.BaseUri)icons/@(Name).svg')"></span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

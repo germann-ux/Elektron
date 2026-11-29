@@ -1,0 +1,45 @@
+<div class="explorer">
+    <label class="entity-search">
+        <Icon Name="search" />
+        <input type="search" aria-label="Buscar carga o sonda" placeholder="Buscar carga o sonda…" @bind="filter" @bind:event="oninput" />
+    </label>
+    @foreach (var kind in Enum.GetValues<EntityKind>())
+    {
+        var entities = Workspace.Editor.ListEntities().Where(x => x.Kind == kind).ToArray();
+        <section aria-label="@(kind == EntityKind.Charge ? "Cargas en la escena" : "Sondas en la escena")">
+            <h3 class="section-kicker">@(kind == EntityKind.Charge ? "Cargas" : "Sondas") (@entities.Length)</h3>
+            @foreach (var entity in entities.Where(x => x.Label.Contains(filter, StringComparison.CurrentCultureIgnoreCase)))
+            {
+                var sign = entity.Coulombs switch { > 0 => "+", < 0 => "−", 0 => "0", _ => "◇" };
+                var color = entity.Coulombs switch { > 0 => "positive", < 0 => "negative", 0 => "neutral", _ => "probe" };
+                <div class="entity-row @(Workspace.Editor.SelectedId == entity.Id ? "selected" : "")" @key="entity.Id">
+                    <button type="button" class="entity-select" aria-label="@entity.Label" aria-describedby="@($"description-{entity.Id:N}")"
+                            aria-pressed="@(Workspace.Editor.SelectedId == entity.Id ? "true" : "false")"
+                            @onclick="@(() => Workspace.Select(entity.Id))">
+                        <span class="entity-chip @color" aria-hidden="true">@sign</span>
+                        <span class="entity-summary">
+                            <strong>@entity.Label</strong>
+                            <small id="@($"description-{entity.Id:N}")" class="font-mono-tech">@(entity.Coulombs is double q ? PhysicalText.Charge(q, Workspace.Scene.Display.ChargeUnit) :
+                                $"{PhysicalText.Number(entity.Position.X)}, {PhysicalText.Number(entity.Position.Y)} m")</small>
+                        </span>
+                    </button>
+                    <IconButton Class="entity-action" Icon="locate-fixed" Label="@($"Localizar {entity.Label}")"
+                                Clicked="@(() => Workspace.Edit(() => Workspace.Editor.Locate(entity.Id)))" />
+                    <IconButton Class="entity-action" Icon="copy" Label="@($"Duplicar {entity.Label}")"
+                                Clicked="@(() => Workspace.Duplicate(entity.Id))" />
+                    <IconButton Class="entity-action" Icon="trash-2" Label="@($"Eliminar {entity.Label}")"
+                                Clicked="@(() => Workspace.Edit(() => Workspace.Editor.Delete(entity.Id)))" />
+                </div>
+            }
+            @if (entities.Length == 0)
+            {
+                <p class="empty-note">@(kind == EntityKind.Charge ? "Sin cargas" : "Sin sondas")</p>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    private string filter = "";
+}

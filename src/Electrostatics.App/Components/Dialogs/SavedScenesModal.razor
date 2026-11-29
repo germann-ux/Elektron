@@ -1,0 +1,103 @@
+<LabDialog Title="Escenas guardadas" Closed="Closed">
+    <p>Las escenas se guardan en este navegador. Si borras sus datos, se elimina la biblioteca local.</p>
+    @if (Workspace.Error is not null)
+    {
+        <p role="alert" class="inline-error">@Workspace.Error</p>
+    }
+    @if (loading)
+    {
+        <p role="status">Leyendo biblioteca…</p>
+    }
+    else if (items is { Count: 0 })
+    {
+        <p class="empty-note">Todavía no hay escenas guardadas.</p>
+    }
+    else if (items is not null)
+    {
+        @foreach (var item in items)
+        {
+            <section class="saved-item" @key="item.Id">
+                @if (renaming == item.Id)
+                {
+                    <form class="button-row" @onsubmit="() => Rename(item.Id)" @onsubmit:preventDefault>
+                        <input aria-label="Nuevo nombre" @bind="name" @bind:event="oninput" maxlength="@Scene.MaxNameLength" required />
+                        <button type="submit" class="lab-btn">Confirmar nombre</button>
+                        <button type="button" class="lab-btn" @onclick="() => renaming = null">Cancelar</button>
+                    </form>
+                }
+                else if (deleting == item.Id)
+                {
+                    <p>¿Eliminar «@item.Name» de la biblioteca local?</p>
+                    <div class="button-row">
+                        <button type="button" class="lab-btn lab-btn-danger" @onclick="() => Delete(item.Id)">Eliminar escena guardada</button>
+                        <button type="button" class="lab-btn" @onclick="() => deleting = null">Cancelar</button>
+                    </div>
+                }
+                else if (opening == item.Id)
+                {
+                    <p>¿Abrir «@item.Name» y reemplazar la escena activa? Los cambios sin guardar en biblioteca podrían perderse.</p>
+                    <div class="button-row">
+                        <button type="button" class="lab-btn lab-btn-primary" @onclick="() => Open(item.Id)">Abrir escena guardada</button>
+                        <button type="button" class="lab-btn" @onclick="() => opening = null">Cancelar</button>
+                    </div>
+                }
+                else
+                {
+                    <strong>@item.Name</strong>
+                    <div class="button-row">
+                        <IconButton Icon="folder-open" Label="@($"Abrir {item.Name}")" Text="Abrir" Class="lab-btn-primary" Clicked="@(() => opening = item.Id)" />
+                        <IconButton Icon="pencil" Label="@($"Renombrar {item.Name}")" Clicked="@(() => StartRename(item))" />
+                        <IconButton Icon="trash-2" Label="@($"Eliminar {item.Name}")" Clicked="@(() => deleting = item.Id)" />
+                    </div>
+                }
+            </section>
+        }
+    }
+</LabDialog>
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    [Parameter] public EventCallback Closed { get; set; }
+
+    private IReadOnlyList<SavedScene>? items;
+    private Guid? renaming, deleting, opening;
+    private string name = "";
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync() => await Load();
+
+    private async Task Load()
+    {
+        items = await Workspace.ListAsync();
+        loading = false;
+    }
+
+    private void StartRename(SavedScene item) => (renaming, name) = (item.Id, item.Name);
+
+    private async Task Rename(Guid id)
+    {
+        await Workspace.RenameAsync(id, name.Trim());
+        if (Workspace.Error is null)
+        {
+            renaming = null;
+            await Load();
+        }
+    }
+
+    private async Task Delete(Guid id)
+    {
+        await Workspace.DeleteAsync(id);
+        if (Workspace.Error is null)
+        {
+            deleting = null;
+            await Load();
+        }
+    }
+
+    private async Task Open(Guid id)
+    {
+        await Workspace.OpenAsync(id);
+        if (Workspace.Error is null)
+            await Closed.InvokeAsync();
+    }
+}

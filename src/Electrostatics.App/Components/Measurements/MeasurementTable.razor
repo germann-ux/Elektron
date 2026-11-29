@@ -1,0 +1,27 @@
+<div class="measurement-scroll">
+    <table class="measurement-table" aria-label="@Label">
+        <thead><tr>
+            @foreach (var heading in Headings)
+            {
+                <th scope="col">@heading</th>
+            }
+        </tr></thead>
+        <tbody>
+            @foreach (var row in Rows)
+            {
+                <tr><th scope="row">@row[0]</th>
+                    @foreach (var cell in row.Skip(1))
+                    {
+                        <td>@cell</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string[] Headings { get; set; } = [];
+    [Parameter, EditorRequired] public IEnumerable<string[]> Rows { get; set; } = [];
+}

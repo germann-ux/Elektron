@@ -1,0 +1,78 @@
+@implements IAsyncDisposable
+
+<div class="lab-shell" @ref="element">
+    <a class="skip-link" href="#lienzo">Saltar al lienzo</a>
+    @Top
+    <div class="lab-body">
+        <div class="desktop-tools">@Tools</div>
+        <aside class="lab-panel left-panel @PanelClass(leftOpen)" aria-label="Explorador de entidades y capas">
+            <header class="panel-header">
+                <span class="section-kicker">Entidades y capas</span>
+                <IconButton Icon="panel-left-close" Label="Plegar explorador" Clicked="@(() => leftOpen = false)" Class="panel-close" />
+            </header>
+            <div class="panel-scroll panel-content">@Left</div>
+        </aside>
+        <input class="panel-resize left-resize @PanelClass(leftOpen)" type="range" aria-label="Ancho del explorador"
+               min="200" max="360" value="248" />
+        <main class="lab-viewport">
+            @Center
+            <IconButton Icon="panel-left-open" Label="Abrir explorador y capas" Text="Entidades · Capas"
+                        Class="@($"open-panel open-left {TriggerClass(leftOpen)}")" Clicked="OpenLeft" />
+            <IconButton Icon="panel-right-open" Label="Abrir inspector" Text="Inspector"
+                        Class="@($"open-panel open-right {TriggerClass(rightOpen)} {(Selection ? "has-selection" : "")}")" Clicked="OpenRight" />
+        </main>
+        <input class="panel-resize right-resize @PanelClass(rightOpen)" type="range" aria-label="Ancho del inspector"
+               min="280" max="440" value="320" />
+        <aside class="lab-panel right-panel @PanelClass(rightOpen)" aria-label="Inspector de propiedades y mediciones">
+            <header class="panel-header">
+                <span class="section-kicker">Inspector</span>
+                <IconButton Icon="panel-right-close" Label="Plegar inspector" Clicked="@(() => rightOpen = false)" Class="panel-close" />
+            </header>
+            <div class="panel-scroll panel-content">@Right</div>
+        </aside>
+    </div>
+    <div class="mobile-tools">@Tools</div>
+    @Bottom
+</div>
+
+@code {
+    [Parameter] public RenderFragment? Top { get; set; }
+    [Parameter] public RenderFragment? Tools { get; set; }
+    [Parameter] public RenderFragment? Left { get; set; }
+    [Parameter] public RenderFragment? Center { get; set; }
+    [Parameter] public RenderFragment? Right { get; set; }
+    [Parameter] public RenderFragment? Bottom { get; set; }
+    [Parameter] public bool Selection { get; set; }
+
+    private bool? leftOpen;
+    private bool? rightOpen;
+    private ElementReference element;
+    private IJSObjectReference? module;
+    private IJSObjectReference? panels;
+
+    private static string PanelClass(bool? open) => open switch { true => "is-open", false => "is-closed", _ => "auto-panel" };
+    private static string TriggerClass(bool? open) => open switch { true => "is-closed", false => "is-open", _ => "auto-trigger" };
+    private void OpenLeft() { leftOpen = true; if (rightOpen == true) rightOpen = null; }
+    private void OpenRight() { rightOpen = true; if (leftOpen == true) leftOpen = null; }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/browser-ui.js");
+            panels = await module.InvokeAsync<IJSObjectReference>("attachPanels", element);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (panels is not null)
+        {
+            await panels.InvokeVoidAsync("dispose");
+            await panels.DisposeAsync();
+        }
+        if (module is not null)
+            await module.DisposeAsync();
+    }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+}

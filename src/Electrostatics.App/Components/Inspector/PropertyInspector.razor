@@ -1,0 +1,152 @@
+@if (Selected is { } entity)
+{
+    <section class="inspector-entity">
+        <div class="inspector-title">
+            <span class="entity-chip @SignClass(entity)">@Sign(entity)</span>
+            <div><small>@(entity.Kind == EntityKind.Charge ? "Carga puntual" : "Sonda")</small><h2>@entity.Label</h2></div>
+        </div>
+        <div class="button-row inspector-actions">
+            <IconButton Icon="locate-fixed" Label="Centrar entidad en vista" Clicked="@(() => Workspace.Edit(() => Workspace.Editor.Locate(entity.Id)))" />
+            <IconButton Icon="copy" Label="Duplicar entidad seleccionada" Clicked="@(() => Workspace.Duplicate(entity.Id))" />
+            <IconButton Icon="trash-2" Label="Eliminar entidad seleccionada" Clicked="@(() => Workspace.Edit(() => Workspace.Editor.Delete(entity.Id)))" />
+        </div>
+        <EntityProperties Workspace="Workspace" Entity="entity" @key="entity.Id" />
+        @if (Force is { } force)
+        {
+            <section class="reading-section">
+                <h3 class="section-kicker">Fuerza neta Fᵢ</h3>
+                <MeasurementTable Label="Fuerza neta" Headings="QuantityHeadings" Rows="@VectorRows("F", force.Total, "N")" />
+                @if ((Workspace.Scene.Display.EnabledLayers & Layer.Forces) == 0)
+                {
+                    <IconButton Icon="layers" Label="Mostrar fuerzas en el lienzo" Text="Mostrar fuerzas en el lienzo" Class=""
+                                Clicked="@(() => Workspace.Edit(() => Workspace.Editor.SetDisplay(Workspace.Scene.Display with
+                                { EnabledLayers = Workspace.Scene.Display.EnabledLayers | Layer.Forces })))" />
+                }
+                <details>
+                    <summary>Contribuciones de fuerza (@force.Contributions.Length)</summary>
+                    <MeasurementTable Label="Contribuciones de fuerza" Headings="ForceHeadings"
+                                      Rows="@(force.Contributions.Select(item => new[] { Source(item.SourceId), R(item.Force.X, "N"),
+                                        R(item.Force.Y, "N"), R(item.Force.Magnitude, "N") }))" />
+                </details>
+            </section>
+        }
+        @if (Measurement is { } measurement)
+        {
+            <section class="reading-section">
+                <h3 class="section-kicker">Medición directa</h3>
+                @if (measurement.Total.Field.Magnitude.State == ReadingState.Undefined)
+                {
+                    <p class="inline-error" role="status">La sonda coincide con una fuente activa. La lectura es indefinida.</p>
+                }
+                <MeasurementTable Label="Medición de la sonda" Headings="QuantityHeadings" Rows="@SampleRows(measurement.Total)" />
+                <details>
+                    <summary>Contribuciones a la sonda (@measurement.Contributions.Length)</summary>
+                    @foreach (var item in measurement.Contributions)
+                    {
+                        <h4>@Source(item.ChargeId)</h4>
+                        <MeasurementTable Label="@($"Aporte de {Source(item.ChargeId)}")" Headings="QuantityHeadings" Rows="@SampleRows(item.Sample)" />
+                    }
+                </details>
+            </section>
+        }
+    </section>
+}
+else if (Workspace.Activity is { } experiment)
+{
+    <section class="experiment-overview">
+        <h2><Icon Name="book-open" /> @experiment.Original.Name</h2>
+        <ActivityInstructions Guide="experiment.Guide" />
+        <div class="button-row">
+            <IconButton Icon="rotate-ccw" Label="Reiniciar experiencia" Text="Reiniciar" Class="" Clicked="ResetActivity" />
+            <IconButton Icon="download" Label="Descargar guía de actividad" Text="Guía" Class="" Clicked="DownloadGuide" />
+        </div>
+    </section>
+}
+else
+{
+    <p class="inspector-empty">Selecciona una carga o una sonda para consultar sus propiedades y mediciones.</p>
+}
+
+@if (Workspace.Activity is not null && Selected is not null)
+{
+    <details class="inspector-section">
+        <summary>Actividad didáctica</summary>
+        <ActivityInstructions Guide="Workspace.Activity.Guide" />
+        <div class="button-row">
+            <IconButton Icon="rotate-ccw" Label="Reiniciar experiencia" Text="Reiniciar" Class="" Clicked="ResetActivity" />
+            <IconButton Icon="download" Label="Descargar guía de actividad" Text="Guía" Class="" Clicked="DownloadGuide" />
+        </div>
+    </details>
+}
+
+<details class="inspector-section" open="@(Selected?.Kind == EntityKind.Charge ? true : null)">
+    <summary>Energía electrostática</summary>
+    <dl class="reading-total"><dt>Energía total</dt><dd>@R(Energy.Total, "J")</dd></dl>
+    @if (Energy.Pairs.Length != 0)
+    {
+        <h3 class="section-kicker">Energía por pares (@Energy.Pairs.Length)</h3>
+        <MeasurementTable Label="Energía por pares" Headings="EnergyHeadings"
+                          Rows="@(Energy.Pairs.Skip(page * PageSize).Take(PageSize)
+                          .Select(item => new[] { $"{Source(item.FirstId)} · {Source(item.SecondId)}", R(item.Energy, "J") }))" />
+        @if (Energy.Pairs.Length > PageSize)
+        {
+            <div class="button-row">
+                <button class="lab-btn" type="button" disabled="@(page == 0)" @onclick="() => page--">Anterior</button>
+                <button class="lab-btn" type="button" disabled="@((page + 1) * PageSize >= Energy.Pairs.Length)" @onclick="() => page++">Siguiente</button>
+            </div>
+        }
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    [Parameter] public EventCallback ResetActivity { get; set; }
+    [Parameter] public EventCallback DownloadGuide { get; set; }
+    private const int PageSize = 12;
+    private static readonly string[] QuantityHeadings = ["Magnitud", "Lectura"];
+    private static readonly string[] ForceHeadings = ["Fuente", "Fₓ", "Fᵧ", "|F|"];
+    private static readonly string[] EnergyHeadings = ["Par", "U"];
+    private int page;
+    private SceneEntity? Selected { get; set; }
+    private ForceAnalysis? Force { get; set; }
+    private PointMeasurement? Measurement { get; set; }
+    private EnergyAnalysis Energy { get; set; } = default!;
+    private Scene? previous;
+    private Guid? priorSelection;
+    private Dictionary<Guid, string> sources = [];
+
+    protected override void OnParametersSet()
+    {
+        var scene = Workspace.Scene;
+        var selection = Workspace.Editor.SelectedId;
+        if (previous is not null && previous.Charges == scene.Charges && previous.Probes == scene.Probes && selection == priorSelection)
+            return;
+        var system = new ElectrostaticSystem(scene);
+        Selected = Workspace.Editor.ListEntities().FirstOrDefault(item => item.Id == selection);
+        Force = Selected?.Kind == EntityKind.Charge ? system.AnalyzeForce(Selected.Id) : null;
+        Measurement = Selected?.Kind == EntityKind.Probe ? system.MeasureProbe(Selected.Id).Measurement : null;
+        if (previous is null || previous.Charges != scene.Charges)
+        {
+            Energy = system.AnalyzeEnergy();
+            sources = scene.Charges.ToDictionary(q => q.Id, q => q.Label);
+            page = 0;
+        }
+        previous = scene;
+        priorSelection = selection;
+    }
+
+    private string Source(Guid id) => sources.GetValueOrDefault(id) ?? "Fuente";
+    private static string R(Reading<double> reading, string unit) => PhysicalText.Reading(reading, unit);
+    private static IEnumerable<string[]> VectorRows(string symbol, VectorReading vector, string unit) =>
+    [
+        [$"{symbol}ₓ", R(vector.X, unit)], [$"{symbol}ᵧ", R(vector.Y, unit)],
+        [$"|{symbol}|", R(vector.Magnitude, unit)], ["Dirección desde +X", R(vector.DirectionRadians, "rad")]
+    ];
+    private static IEnumerable<string[]> SampleRows(FieldSample sample) =>
+        VectorRows("E", sample.Field, "N/C").Append(["Potencial V", R(sample.Potential, "V")]);
+    private static string Sign(SceneEntity entity) => entity.Coulombs switch { > 0 => "+", < 0 => "−", 0 => "0", _ => "◇" };
+    private static string SignClass(SceneEntity entity) => entity.Coulombs switch
+    {
+        > 0 => "positive", < 0 => "negative", 0 => "neutral", _ => "probe"
+    };
+}

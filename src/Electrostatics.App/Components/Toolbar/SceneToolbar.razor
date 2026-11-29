@@ -1,0 +1,129 @@
+@using Electrostatics.Application.Exchange
+@inject IJSRuntime JS
+
+<header class="scene-toolbar">
+    <div class="scene-identity">
+        <img class="brand-icon" src="brand-48.png" width="24" height="24" alt="" />
+        <h1 class="brand-name">Electrostática<span class="visually-hidden"> · Laboratorio virtual</span></h1>
+        <span class="brand-name identity-slash" aria-hidden="true">/</span>
+        @if (editing)
+        {
+            <form class="scene-name" @onsubmit="Rename" @onsubmit:preventDefault>
+                <input type="text" aria-label="Nombre de la escena" @ref="renameInput" @bind="name" @bind:event="oninput"
+                       maxlength="@Scene.MaxNameLength" @onblur="Rename" @onkeydown="CancelRename" />
+            </form>
+        }
+        else
+        {
+            <button class="scene-name" title="@Workspace.Scene.Name" aria-label="@($"Renombrar escena: {Workspace.Scene.Name}")"
+                    type="button" @onclick="StartRename">@Workspace.Scene.Name</button>
+        }
+    </div>
+    <nav class="header-actions" aria-label="Acciones de escena">
+        <details class="toolbar-menu">
+            <summary class="lab-btn" aria-label="Archivo"><Icon Name="folder-open" /><span class="header-label">Archivo</span><Icon Name="chevron-down" /></summary>
+            <div class="menu-items">
+                <IconButton Icon="file-plus" Label="Nueva escena vacía" Text="Nueva escena vacía" Class="menu-item" Clicked="NewScene" />
+                <IconButton Icon="folder-open" Label="Escenas guardadas" Text="Escenas guardadas…" Class="menu-item" Clicked="OpenLibrary" />
+                <IconButton Icon="save" Label="Guardar en biblioteca local" Text="Guardar en biblioteca local" Class="menu-item" Clicked="@(() => Workspace.SaveAsync())" />
+                <IconButton Icon="copy" Label="Guardar como copia" Text="Guardar como copia" Class="menu-item" Clicked="@(() => Workspace.SaveAsync(true))" />
+                <IconButton Icon="trash-2" Label="Vaciar escena" Text="Vaciar escena" Class="menu-item" Clicked="ClearScene" />
+            </div>
+        </details>
+        <IconButton Icon="book-open" Label="Experimentos didácticos guiados" Text="Experimentos" Class="experiments-button" Clicked="OpenExperiments" />
+        <details class="toolbar-menu">
+            <summary class="lab-btn" aria-label="Importar o exportar"><Icon Name="download" /><span class="header-label">Exportar</span><Icon Name="chevron-down" /></summary>
+            <div class="menu-items">
+                <label class="lab-btn menu-item import-label" for="import-scene"><Icon Name="upload" /> Importar escena JSON…
+                    <InputFile id="import-scene" @key="inputVersion" OnChange="ReadFile" accept=".json,application/json" />
+                </label>
+                <IconButton Icon="file-json" Label="Exportar escena JSON" Text="Exportar escena (.json)" Class="menu-item" Clicked="@(() => Export.InvokeAsync("json"))" />
+                <IconButton Icon="file-image" Label="Exportar imagen PNG" Text="Exportar imagen con escala (.png)" Class="menu-item" Clicked="@(() => Export.InvokeAsync("png"))" />
+                <IconButton Icon="file-spreadsheet" Label="Exportar sondas CSV" Text="Exportar sondas (.csv)" Class="menu-item"
+                            Disabled="@(Workspace.Scene.Probes.IsEmpty)" Clicked="@(() => Export.InvokeAsync("csv"))" />
+            </div>
+        </details>
+        <details class="toolbar-menu">
+            <summary class="lab-btn" aria-label="Preferencia de tema"><Icon Name="@ThemeIcon(Theme)" /></summary>
+            <div class="menu-items theme-menu">
+                @foreach (var (value, label) in Themes)
+                {
+                    <IconButton Icon="@ThemeIcon(value)" Label="@label" Text="@label" Class="menu-item"
+                                Pressed="@(Theme == value ? "true" : "false")" Clicked="@(() => ThemeChanged.InvokeAsync(value))" />
+                }
+            </div>
+        </details>
+        <IconButton Icon="circle-help" Label="Guía de uso y modelo físico" Text="Ayuda" Class="help-button" Clicked="OpenHelp" />
+        @if (CanInstall || CanUpdate || IosInstall)
+        {
+            <details class="toolbar-menu">
+                <summary class="lab-btn lab-btn-primary" aria-label="Aplicación"><Icon Name="download" /><span class="header-label">App</span></summary>
+                <div class="menu-items theme-menu">
+                    @if (CanUpdate)
+                    {
+                        <IconButton Icon="rotate-ccw" Label="Actualizar aplicación" Text="Actualizar aplicación" Class="menu-item" Clicked="Update" />
+                    }
+                    @if (CanInstall || IosInstall)
+                    {
+                        <IconButton Icon="download" Label="Instalar aplicación" Text="Instalar aplicación" Class="menu-item" Clicked="Install" />
+                    }
+                </div>
+            </details>
+        }
+    </nav>
+</header>
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    [Parameter] public EventCallback NewScene { get; set; }
+    [Parameter] public EventCallback ClearScene { get; set; }
+    [Parameter] public EventCallback OpenLibrary { get; set; }
+    [Parameter] public EventCallback OpenExperiments { get; set; }
+    [Parameter] public EventCallback OpenHelp { get; set; }
+    [Parameter] public EventCallback<IBrowserFile> Import { get; set; }
+    [Parameter] public EventCallback<string> Export { get; set; }
+    [Parameter] public EventCallback<string> ThemeChanged { get; set; }
+    [Parameter] public EventCallback Install { get; set; }
+    [Parameter] public EventCallback Update { get; set; }
+    [Parameter] public bool CanInstall { get; set; }
+    [Parameter] public bool CanUpdate { get; set; }
+    [Parameter] public bool IosInstall { get; set; }
+    [Parameter] public string Theme { get; set; } = "auto";
+    private bool editing, focusName;
+    private string name = "";
+    private int inputVersion;
+    private ElementReference renameInput;
+    private static readonly (string Key, string Label)[] Themes = [("light", "Claro"), ("dark", "Oscuro"), ("auto", "Automático (sistema)")];
+
+    private static string ThemeIcon(string theme) => theme switch { "light" => "sun", "dark" => "moon", _ => "monitor" };
+    private void StartRename() => (editing, focusName, name) = (true, true, Workspace.Scene.Name);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusName)
+        {
+            focusName = false;
+            await renameInput.FocusAsync();
+        }
+    }
+
+    private void Rename()
+    {
+        if (!editing)
+            return;
+        editing = false;
+        Workspace.Edit(() => Workspace.Editor.Rename(name.Trim()));
+    }
+
+    private void CancelRename(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            editing = false;
+    }
+
+    private async Task ReadFile(InputFileChangeEventArgs e)
+    {
+        try { await Import.InvokeAsync(e.File); }
+        finally { inputVersion++; }
+    }
+}

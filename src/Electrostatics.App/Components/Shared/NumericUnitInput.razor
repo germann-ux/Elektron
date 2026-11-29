@@ -1,0 +1,21 @@
+<label class="numeric-input">
+    <span>@Label</span>
+    <span class="number-control">
+        <input type="text" value="@Value" inputmode="decimal" autocomplete="off" spellcheck="false" @oninput="OnInput" @onchange="Commit" />
+        @if (!string.IsNullOrEmpty(Unit))
+        {
+            <span class="number-unit">@Unit</span>
+        }
+    </span>
+</label>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string Unit { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public EventCallback<string> Committed { get; set; }
+
+    private Task OnInput(ChangeEventArgs e) => ValueChanged.InvokeAsync(e.Value?.ToString() ?? "");
+    private Task Commit(ChangeEventArgs e) => Committed.InvokeAsync(e.Value?.ToString() ?? "");
+}

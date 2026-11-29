@@ -86,6 +86,8 @@ public sealed class SceneEditor
 
     public void RestoreOrigin() => Apply(scene => scene.With(camera: scene.Camera.AtOrigin()), history: false);
 
+    public void Navigate(Camera camera) => Apply(scene => scene.With(camera: camera), history: false);
+
     public Vector2D ResolvePointer(Vector2D pixel, Viewport viewport)
     {
         var scene = Snapshot.Scene;

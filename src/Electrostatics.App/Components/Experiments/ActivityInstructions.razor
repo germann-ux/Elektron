@@ -1,0 +1,22 @@
+<div class="activity-instructions">
+    <h3 class="section-kicker">Objetivo</h3><p>@Guide.Objective</p>
+    <h3 class="section-kicker">Predicción</h3><p>@Guide.Prediction</p>
+    <h3 class="section-kicker">Procedimiento</h3>
+    <ol>
+        @foreach (var step in Guide.Instructions)
+        {
+            <li>@step</li>
+        }
+    </ol>
+    <h3 class="section-kicker">Preguntas de análisis</h3>
+    <ol>
+        @foreach (var question in Guide.Questions)
+        {
+            <li>@question</li>
+        }
+    </ol>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ActivityGuide Guide { get; set; } = default!;
+}

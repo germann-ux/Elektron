@@ -1,0 +1,273 @@
+@using Electrostatics.App.Interop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<canvas id="lienzo" class="lab-canvas" data-tool="@Workspace.Editor.Tool" @ref="element" tabindex="0"
+        aria-label="Plano cartesiano interactivo. Usa las flechas para desplazar, más y menos para acercar y alejar.">
+    Plano cartesiano. El listado y el inspector permiten editar y consultar las mediciones con el teclado.
+</canvas>
+<div class="viewport-actions" aria-label="Navegación del lienzo">
+    <IconButton Icon="plus" Label="Acercar vista" Clicked="@(() => Zoom(1.25))" />
+    <IconButton Icon="minus" Label="Alejar vista" Clicked="@(() => Zoom(1 / 1.25))" />
+    <IconButton Icon="focus" Label="Encuadrar entidades" Text="Encuadrar" Class="camera-wide" Clicked="Workspace.Frame" />
+    <IconButton Icon="house" Label="Restaurar origen (0,0)" Text="Origen" Class="camera-wide" Clicked="@(() => Workspace.Edit(Workspace.Editor.RestoreOrigin))" />
+</div>
+<div class="viewport-legend">
+    <ScientificLegend Display="Workspace.Scene.Display" Presentation="Presentation" />
+    <div class="scale-bar" aria-label="@($"Escala gráfica, {PhysicalText.Number(ScaleMeters)} metros")">
+        <span style="@($"width:{PhysicalText.Input(ScaleMeters * Workspace.Scene.Camera.PixelsPerMeter)}px")" aria-hidden="true"></span>
+        <strong class="font-mono-tech">@PhysicalText.Number(ScaleMeters) m</strong>
+    </div>
+</div>
+@if (layerError is not null)
+{
+    <output class="canvas-warning">@layerError</output>
+}
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    [Parameter, EditorRequired] public CanvasPresentation Presentation { get; set; } = new();
+    [Parameter] public Action<Vector2D?>? PointerChanged { get; set; }
+
+    private ElementReference element;
+    private IJSObjectReference? module;
+    private IJSObjectReference? view;
+    private DotNetObjectReference<CanvasViewport>? reference;
+    private CancellationTokenSource? sampling;
+    private SceneSnapshot? sentSnapshot;
+    private SceneSnapshot? sampledSnapshot;
+    private Guid? selection;
+    private Guid? forceSelection;
+    private Viewport sampledViewport;
+    private CanvasPresentation? sentPresentation;
+    private string? layerError;
+    private bool sized;
+    private bool disposed;
+    private int epoch;
+    private bool showingSnap;
+    private double ScaleMeters => Workspace.Scene.Camera.GridSpacing(45);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/canvas-viewport.js");
+            reference = DotNetObjectReference.Create(this);
+            view = await module.InvokeAsync<IJSObjectReference>("attach", element, reference);
+        }
+        await RefreshAsync();
+    }
+
+    public async Task ExportAsync(string name)
+    {
+        await RefreshAsync();
+        if (sized && view is not null)
+        {
+            sampling?.Cancel();
+            var snapshot = Workspace.Editor.Snapshot;
+            var generation = ++epoch;
+            await SampleAsync(snapshot, GetForceTarget(snapshot, Workspace.Editor.SelectedId), Workspace.Viewport, generation,
+                CancellationToken.None, immediate: true);
+            if (generation != epoch || !ReferenceEquals(snapshot, Workspace.Editor.Snapshot))
+                throw new InvalidOperationException("La vista cambió durante la captura. Vuelve a exportar la imagen.");
+            await view.InvokeVoidAsync("exportPng", name, Workspace.Scene.Name, LegendText.Describe(Workspace.Scene.Display, Presentation),
+                $"{PhysicalText.Number(Workspace.Scene.Camera.PixelsPerMeter)} px/m · regla de {PhysicalText.Number(ScaleMeters)} m",
+                ScaleMeters * Workspace.Scene.Camera.PixelsPerMeter, Workspace.Scene.Display.EnabledLayers.HasFlag(Layer.PotentialMap));
+        }
+    }
+
+    [JSInvokable]
+    public async Task Resize(double width, double height)
+    {
+        Workspace.Viewport = new(Math.Max(1, width), Math.Max(1, height));
+        sized = true;
+        await RefreshAsync();
+    }
+
+    [JSInvokable]
+    public async Task Pointer(double? x, double? y)
+    {
+        Vector2D? point = null;
+        if (x is not null && y is not null)
+        {
+            try
+            {
+                var pixel = new Vector2D(x.Value, y.Value);
+                point = Workspace.Scene.Camera.ToWorld(pixel, Workspace.Viewport);
+                if (Workspace.Scene.Display.SnapToGrid && Workspace.Editor.Tool is SceneTool.CreateCharge or SceneTool.CreateProbe or SceneTool.Select)
+                {
+                    var snapped = Workspace.Editor.ResolvePointer(pixel, Workspace.Viewport);
+                    await view!.InvokeVoidAsync("setSnap", CanvasPoint.From(snapped));
+                    showingSnap = true;
+                    PointerChanged?.Invoke(point);
+                    return;
+                }
+            }
+            catch (SceneValidationException) { }
+        }
+        if (showingSnap && view is not null)
+        {
+            await view.InvokeVoidAsync("setSnap", (CanvasPoint?)null);
+            showingSnap = false;
+        }
+        PointerChanged?.Invoke(point);
+    }
+
+    [JSInvokable]
+    public async Task Tap(Guid? id, double x, double y)
+    {
+        switch (Workspace.Editor.Tool)
+        {
+            case SceneTool.Select: Workspace.Select(id); break;
+            case SceneTool.Delete when id is Guid entity: Workspace.Edit(() => Workspace.Editor.Delete(entity)); break;
+            case SceneTool.CreateCharge or SceneTool.CreateProbe: Workspace.Create(new(x, y)); break;
+        }
+        await RefreshAsync();
+    }
+
+    [JSInvokable]
+    public async Task Drag(Guid id, double x, double y, string phase)
+    {
+        if (phase == "preview" && Workspace.Editor.Tool == SceneTool.Select)
+        {
+            if (Workspace.PreviewDrag(id, x, y) is { } scene && view is not null)
+                await view.InvokeVoidAsync("preview", (object)CanvasFrame.From(new(scene, Workspace.Editor.Snapshot.Revision), id).Markers);
+            return;
+        }
+        if (phase == "commit" && Workspace.Editor.Tool == SceneTool.Select)
+        {
+            Workspace.Select(id);
+            Workspace.CommitDrag(id, x, y);
+        }
+        else
+            Workspace.CancelDrag();
+        if (view is not null)
+            await view.InvokeVoidAsync("preview", (object?)null);
+        await RefreshAsync();
+    }
+
+    [JSInvokable]
+    public async Task Navigate(double dx, double dy, double factor, double x, double y)
+    {
+        Workspace.Navigate(dx, dy, factor, new(x, y));
+        await RefreshAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private Task Zoom(double factor) =>
+        Navigate(0, 0, factor, Workspace.Viewport.Center.X, Workspace.Viewport.Center.Y);
+
+    private async Task RefreshAsync()
+    {
+        if (view is null || disposed)
+            return;
+        if (Presentation != sentPresentation)
+        {
+            sentPresentation = Presentation;
+            await view.InvokeVoidAsync("setPresentation", Presentation);
+        }
+        var snapshot = Workspace.Editor.Snapshot;
+        var selected = Workspace.Editor.SelectedId;
+        if (!ReferenceEquals(snapshot, sentSnapshot) || selected != selection)
+        {
+            var previousScene = sentSnapshot?.Scene;
+            var invalidateLayers = previousScene is null || previousScene.Display != snapshot.Scene.Display ||
+                !previousScene.Charges.SequenceEqual(snapshot.Scene.Charges);
+            sentSnapshot = snapshot;
+            var forceChanged = selected != selection;
+            selection = selected;
+            await view.InvokeVoidAsync("setFrame", CanvasFrame.From(snapshot, selected), invalidateLayers, forceChanged);
+        }
+        if (!ReferenceEquals(snapshot, Workspace.Editor.Snapshot) || selected != Workspace.Editor.SelectedId)
+            return;
+        var target = GetForceTarget(snapshot, selected);
+        var viewport = Workspace.Viewport;
+        var previous = sampledSnapshot?.Scene;
+        var scene = snapshot.Scene;
+        if (!sized || (previous is not null && previous.Camera == scene.Camera && previous.Display == scene.Display &&
+            previous.Charges.SequenceEqual(scene.Charges) && target == forceSelection && viewport == sampledViewport))
+            return;
+        sampledSnapshot = snapshot;
+        forceSelection = target;
+        sampledViewport = viewport;
+        sampling?.Cancel();
+        var request = new CancellationTokenSource();
+        sampling = request;
+        var generation = ++epoch;
+        await view.InvokeVoidAsync("setSampling", generation);
+        _ = ScheduleAsync(snapshot, target, viewport, generation, request);
+    }
+
+    private static Guid? GetForceTarget(SceneSnapshot snapshot, Guid? selected) =>
+        snapshot.Scene.Charges.Any(q => q.Id == selected) ? selected : null;
+
+    private async Task ScheduleAsync(SceneSnapshot snapshot, Guid? target, Viewport viewport, int generation, CancellationTokenSource request)
+    {
+        try { await SampleAsync(snapshot, target, viewport, generation, request.Token); }
+        catch (OperationCanceledException) { }
+        catch (JSException error)
+        {
+            Workspace.Report($"No se pudieron actualizar las capas. {error.Message}", error: true);
+        }
+        finally
+        {
+            if (sampling == request)
+                sampling = null;
+            request.Dispose();
+        }
+    }
+
+    private async Task SampleAsync(SceneSnapshot snapshot, Guid? target, Viewport viewport, int generation,
+        CancellationToken token, bool immediate = false)
+    {
+        var canvas = view ?? throw new InvalidOperationException("El lienzo todavía se está preparando.");
+        if (!immediate)
+            await Task.Delay(55, token);
+        if (generation != epoch)
+            return;
+        var groups = CanvasSampling.Groups.Select(group => (int)group).ToArray();
+        if (immediate)
+            await canvas.InvokeVoidAsync("setSampling", generation);
+        var warnings = await canvas.InvokeAsync<string[]?>("sample", token, generation, snapshot.Revision,
+            viewport.Width, viewport.Height, target, groups, CanvasSampling.Encode(snapshot.Scene));
+        token.ThrowIfCancellationRequested();
+        if (generation != epoch)
+            return;
+        if (warnings is null)
+        {
+            var fallbackWarnings = new List<string>();
+            foreach (var group in CanvasSampling.Groups)
+            {
+                token.ThrowIfCancellationRequested();
+                var result = CanvasSampling.Sample(snapshot, group, viewport, target, token);
+                await canvas.InvokeVoidAsync("setLayers", token, generation, (int)group, result.Layers);
+                if (result.Error is not null)
+                    fallbackWarnings.Add(result.Error);
+                if (!immediate)
+                    await Task.Delay(16, token);
+            }
+            warnings = [.. fallbackWarnings];
+            await canvas.InvokeVoidAsync("finishSampling", token, generation, "main");
+        }
+        var warning = warnings.Length == 0 ? null : string.Join(" ", warnings.Distinct());
+        if (warning != layerError)
+        {
+            layerError = warning;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        sampling?.Cancel();
+        if (view is not null)
+        {
+            await view.InvokeVoidAsync("dispose");
+            await view.DisposeAsync();
+        }
+        reference?.Dispose();
+        if (module is not null)
+            await module.DisposeAsync();
+    }
+}

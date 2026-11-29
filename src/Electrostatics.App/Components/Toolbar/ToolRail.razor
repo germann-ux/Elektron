@@ -1,0 +1,34 @@
+<nav class="tool-rail" aria-label="Herramientas de laboratorio">
+    <div class="tool-group">
+        @foreach (var item in Tools)
+        {
+            <IconButton Icon="@item.Icon" Label="@item.Label" Text="@item.Text"
+                        Class="@($"rail-button {(item.Tool == SceneTool.CreateCharge ? item.Sign switch { > 0 => "positive", < 0 => "negative", _ => "neutral" } : "")}")"
+                        Pressed="@Active(item.Tool, item.Sign)" Clicked="@(() => Workspace.SetTool(item.Tool, item.Sign))" />
+        }
+    </div>
+    <div class="history-group tool-group">
+        <IconButton Icon="undo-2" Label="Deshacer (Ctrl+Z)" Text="Deshacer" Class="rail-button"
+                    Disabled="@(!Workspace.Editor.CanUndo)" Clicked="@(() => Workspace.Edit(() => Workspace.Editor.Undo()))" />
+        <IconButton Icon="redo-2" Label="Rehacer (Ctrl+Y)" Text="Rehacer" Class="rail-button"
+                    Disabled="@(!Workspace.Editor.CanRedo)" Clicked="@(() => Workspace.Edit(() => Workspace.Editor.Redo()))" />
+    </div>
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+
+    private static readonly (string Icon, string Label, string Text, SceneTool Tool, int Sign)[] Tools =
+    [
+        ("mouse-pointer-2", "Seleccionar (V)", "Selec.", SceneTool.Select, 1),
+        ("circle-plus", "Crear carga positiva (P)", "+", SceneTool.CreateCharge, 1),
+        ("circle-minus", "Crear carga negativa (N)", "−", SceneTool.CreateCharge, -1),
+        ("circle-dot", "Crear carga nula (0)", "0", SceneTool.CreateCharge, 0),
+        ("crosshair", "Crear sonda (S)", "Sonda", SceneTool.CreateProbe, 1),
+        ("hand", "Desplazar (H)", "Mover", SceneTool.Pan, 1),
+        ("trash-2", "Eliminar (D)", "Borrar", SceneTool.Delete, 1)
+    ];
+
+    private string Active(SceneTool tool, int sign) =>
+        (Workspace.Editor.Tool == tool && (tool != SceneTool.CreateCharge || Workspace.ChargeSign == sign)) ? "true" : "false";
+}

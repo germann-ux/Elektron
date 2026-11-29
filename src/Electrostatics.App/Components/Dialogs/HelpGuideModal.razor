@@ -1,0 +1,19 @@
+<LabDialog Title="Guía de uso y modelo físico" Closed="Closed">
+    <ul class="help-list">
+        @foreach (var line in ExperimentCatalog.ToolGuide.Split('\n').Where(line => line.StartsWith("- ")))
+        {
+            <li>@line[2..]</li>
+        }
+    </ul>
+    <h3>Atajos del lienzo</h3>
+    <p>V seleccionar · P, N y 0 crear carga · S sonda · H desplazar · D eliminar · F encuadrar · Ctrl/Cmd+Z deshacer · Ctrl/Cmd+Y rehacer.</p>
+    <p>Con el lienzo enfocado, usa las flechas para desplazar la vista y + o − para acercar o alejar. El teclado permite editar desde el inspector sin usar el lienzo.</p>
+    <h3>Instalación opcional y modo sin conexión</h3>
+    <p>Abre la aplicación con conexión y espera a que aparezca «Sin conexión disponible». Si el navegador ofrece «Instalar», puedes añadirla como aplicación. En Safari para iOS abre Compartir y selecciona Añadir a pantalla de inicio.</p>
+    <p>Haz una copia JSON de tus escenas si quieres conservarlas al borrar los datos del navegador o trasladarlas a otro dispositivo.</p>
+    <small>Versión @typeof(HelpGuideModal).Assembly.GetName().Version?.ToString(3)</small>
+</LabDialog>
+
+@code {
+    [Parameter] public EventCallback Closed { get; set; }
+}

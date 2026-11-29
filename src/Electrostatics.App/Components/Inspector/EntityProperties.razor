@@ -1,0 +1,127 @@
+<form class="properties-form" @onsubmit="Apply" @onsubmit:preventDefault>
+    <h3 class="section-kicker">@(Entity.Kind == EntityKind.Charge ? "Propiedades" : "Posición de medición")</h3>
+    <label class="numeric-input">Etiqueta
+        <input type="text" maxlength="@Scene.MaxLabelLength" value="@label" @oninput="e => Change(ref label, e.Value?.ToString())" />
+    </label>
+    @if (Entity.Coulombs is not null)
+    {
+        <div class="magnitude-fields">
+            <NumericUnitInput Label="Magnitud con signo" Unit="@ChargeUnits.Symbol(unit)" Value="@magnitude" ValueChanged="EditMagnitude" />
+            <label class="numeric-input">Unidad
+                <select value="@unit" @onchange="ChangeUnit">
+                    @foreach (var option in Enum.GetValues<ChargeUnit>())
+                    {
+                        <option value="@option">@(ChargeUnits.Symbol(option))</option>
+                    }
+                </select>
+            </label>
+        </div>
+    }
+    <div class="coordinate-fields">
+        <NumericUnitInput Label="Posición X" Unit="m" Value="@x" ValueChanged="v => Change(ref x, v)" />
+        <NumericUnitInput Label="Posición Y" Unit="m" Value="@y" ValueChanged="v => Change(ref y, v)" />
+    </div>
+    @if (error is not null)
+    {
+        <p class="inline-error" role="alert">@error</p>
+    }
+    <div class="button-row">
+        <button class="lab-btn lab-btn-primary" type="submit" disabled="@(draft is null)">Aplicar</button>
+        <button class="lab-btn" type="button" disabled="@(draft is null)" @onclick="Cancel">Cancelar</button>
+    </div>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public SceneEntity Entity { get; set; } = default!;
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    private SceneEntity? displayed;
+    private EntityDraft? draft;
+    private string label = "", magnitude = "", x = "", y = "";
+    private ChargeUnit unit;
+    private ChargeUnit presentationUnit;
+    private double? enteredCoulombs;
+    private bool magnitudeDirty;
+    private string? error;
+
+    protected override void OnParametersSet()
+    {
+        if (displayed != Entity || (draft is null && presentationUnit != Workspace.Scene.Display.ChargeUnit))
+            Reset();
+    }
+
+    private void Reset()
+    {
+        draft?.Cancel();
+        draft = null;
+        displayed = Entity;
+        label = Entity.Label;
+        x = PhysicalText.Input(Entity.Position.X);
+        y = PhysicalText.Input(Entity.Position.Y);
+        unit = presentationUnit = Workspace.Scene.Display.ChargeUnit;
+        enteredCoulombs = Entity.Coulombs;
+        magnitudeDirty = false;
+        error = null;
+        if (enteredCoulombs is double charge)
+        {
+            try { magnitude = PhysicalText.Input(ChargeUnits.FromCoulombs(charge, unit)); }
+            catch (SceneValidationException) { unit = ChargeUnit.Coulomb; magnitude = PhysicalText.Input(charge); }
+        }
+    }
+
+    private void Change(ref string field, string? value)
+    {
+        draft ??= Workspace.Editor.BeginEdit(Entity.Id);
+        field = value ?? "";
+        error = null;
+    }
+
+    private void EditMagnitude(string value)
+    {
+        Change(ref magnitude, value);
+        magnitudeDirty = true;
+    }
+
+    private void ChangeUnit(ChangeEventArgs e)
+    {
+        var next = Enum.Parse<ChargeUnit>(e.Value!.ToString()!);
+        try
+        {
+            var charge = CurrentCoulombs();
+            magnitude = PhysicalText.Input(ChargeUnits.FromCoulombs(charge, next));
+            enteredCoulombs = charge;
+            magnitudeDirty = false;
+            unit = next;
+            error = null;
+        }
+        catch (SceneValidationException ex) { error = ex.Message; }
+    }
+
+    private double CurrentCoulombs() => magnitudeDirty
+        ? ChargeUnits.ToCoulombs(PhysicalText.Parse(magnitude, "Magnitud de carga"), unit)
+        : enteredCoulombs!.Value;
+
+    private void Apply()
+    {
+        if (draft is null)
+            return;
+        try
+        {
+            var position = new Vector2D(PhysicalText.Parse(x, "Posición X"), PhysicalText.Parse(y, "Posición Y"));
+            if (Entity.Kind == EntityKind.Charge)
+                draft.EditCharge(label.Trim(), CurrentCoulombs(), ChargeUnit.Coulomb, position);
+            else
+                draft.EditProbe(label.Trim(), position);
+            var current = draft;
+            draft = null;
+            Workspace.Edit(() =>
+            {
+                if (!current.Commit())
+                    throw new InvalidOperationException("La escena cambió durante la edición. Vuelve a editar la entidad.");
+            });
+            Reset();
+        }
+        catch (SceneValidationException ex) { error = ex.Message; }
+    }
+
+    private void Cancel() => Reset();
+}

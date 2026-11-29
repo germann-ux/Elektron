@@ -1,7 +1,270 @@
-﻿@page "/"
+@page "/"
+@implements IAsyncDisposable
+@using Electrostatics.Application.Exchange
+@inject LabWorkspace Workspace
+@inject IJSRuntime JS
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Laboratorio virtual de electrostática</PageTitle>
+<LabShell Selection="@(Workspace.Editor.SelectedId is not null)">
+    <Top>
+        <SceneToolbar Workspace="Workspace" NewScene="NewScene" ClearScene="ClearScene" OpenLibrary="@(() => modal = Modal.Library)"
+                      OpenExperiments="@(() => modal = Modal.Experiments)" OpenHelp="@(() => modal = Modal.Help)" Import="ReadScene"
+                      Export="Export" Theme="theme" ThemeChanged="ChangeTheme" CanInstall="installable" CanUpdate="updateReady"
+                      IosInstall="iosInstall" Install="Install" Update="Update" />
+        @if (Workspace.Error is not null || Workspace.SaveStatus.Error is not null)
+        {
+            <div class="lab-banner error-banner" role="alert">@Workspace.Error @Workspace.SaveStatus.Error?.Message</div>
+        }
+        else if (updateReady)
+        {
+            <div class="lab-banner" role="status">Hay una actualización disponible. <button class="lab-btn" type="button" @onclick="Update">Actualizar aplicación</button></div>
+        }
+        else if (Workspace.Notice is not null)
+        {
+            <div class="lab-banner" role="status">@Workspace.Notice</div>
+        }
+    </Top>
+    <Tools><ToolRail Workspace="Workspace" /></Tools>
+    <Left><EntityExplorer Workspace="Workspace" /><LayerPanel Workspace="Workspace" Presentation="presentation" PresentationChanged="ChangePresentation" /></Left>
+    <Center><CanvasViewport Workspace="Workspace" Presentation="presentation" PointerChanged="UpdatePointer" @ref="canvas" /></Center>
+    <Right><PropertyInspector Workspace="Workspace" ResetActivity="ResetExperiment" DownloadGuide="DownloadActiveGuide" /></Right>
+    <Bottom><StatusBar Workspace="Workspace" Online="online" Cached="cached" @ref="status" /></Bottom>
+</LabShell>
 
-<h1>Hello, world!</h1>
+@if (confirmation is { } pending)
+{
+    <LabDialog Title="@pending.Title" Closed="CancelConfirmation" @key="pending">
+        <p>@pending.Message</p>
+        <div class="button-row">
+            <button class="lab-btn @(pending.Destructive ? "lab-btn-danger" : "lab-btn-primary")" type="button"
+                    disabled="@confirming" @onclick="Confirm">@pending.Accept</button>
+            <button class="lab-btn" type="button" disabled="@confirming" @onclick="CancelConfirmation">Cancelar</button>
+        </div>
+    </LabDialog>
+}
+else if (modal == Modal.Recovery)
+{
+    <LabDialog Title="Recuperar escena" Closed="@(() => Recover(false))">
+        <p>Se encontró la escena autoguardada «@Workspace.Recovery?.Name».</p>
+        <div class="button-row">
+            <button class="lab-btn lab-btn-primary" type="button" @onclick="() => Recover(true)">Recuperar escena</button>
+            <button class="lab-btn" type="button" @onclick="() => Recover(false)">Continuar con una escena vacía</button>
+        </div>
+    </LabDialog>
+}
+else if (modal == Modal.Library)
+{
+    <SavedScenesModal Workspace="Workspace" Closed="CloseModal" />
+}
+else if (modal == Modal.Experiments)
+{
+    <ExperimentLibraryModal Closed="CloseModal" OpenCopy="OpenExperiment" Download="DownloadExperiment" />
+}
+else if (modal == Modal.Help)
+{
+    <HelpGuideModal Closed="CloseModal" />
+}
 
-Welcome to your new app.
+@code {
+    private enum Modal { None, Recovery, Library, Experiments, Help }
+    private sealed record Confirmation(string Title, string Message, string Accept, bool Destructive, Func<Task> Apply);
+
+    private CanvasViewport? canvas;
+    private StatusBar? status;
+    private IJSObjectReference? module, browser;
+    private DotNetObjectReference<Home>? self;
+    private Confirmation? confirmation;
+    private Modal modal;
+    private bool confirming, online = true, cached, installable, updateReady, iosInstall;
+    private string theme = "auto";
+    private CanvasPresentation presentation = new();
+
+    protected override void OnInitialized() => Workspace.Changed += Refresh;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/browser-ui.js");
+        self = DotNetObjectReference.Create(this);
+        browser = await module.InvokeAsync<IJSObjectReference>("attach", self);
+        presentation = await module.InvokeAsync<CanvasPresentation>("readPresentation");
+        await Workspace.InitializeAsync();
+        if (Workspace.Recovery is not null)
+            modal = Modal.Recovery;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public Task BrowserStatus(bool isOnline, bool isCached, bool canInstall, bool hasUpdate, bool isIos, string preference)
+    {
+        (online, cached, installable, updateReady, iosInstall, theme) =
+            (isOnline, isCached, canInstall, hasUpdate, isIos, preference);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public void Shortcut(string command)
+    {
+        if (modal != Modal.None || confirmation is not null)
+            return;
+        switch (command)
+        {
+            case "v": Workspace.SetTool(SceneTool.Select); break;
+            case "p": Workspace.SetTool(SceneTool.CreateCharge, 1); break;
+            case "n": Workspace.SetTool(SceneTool.CreateCharge, -1); break;
+            case "0": Workspace.SetTool(SceneTool.CreateCharge, 0); break;
+            case "s": Workspace.SetTool(SceneTool.CreateProbe); break;
+            case "h": Workspace.SetTool(SceneTool.Pan); break;
+            case "d": Workspace.SetTool(SceneTool.Delete); break;
+            case "f": Workspace.Frame(); break;
+            case "undo": Workspace.Edit(() => Workspace.Editor.Undo()); break;
+            case "redo": Workspace.Edit(() => Workspace.Editor.Redo()); break;
+            case "delete" when Workspace.Editor.SelectedId is Guid id: Workspace.Edit(() => Workspace.Editor.Delete(id)); break;
+            case "escape": Workspace.SetTool(SceneTool.Select); Workspace.Select(null); break;
+        }
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    private void UpdatePointer(Vector2D? point) => status?.SetPointer(point);
+    private void CloseModal() => modal = Modal.None;
+    private void Recover(bool accept) { Workspace.Recover(accept); CloseModal(); }
+    private void CancelConfirmation() { if (!confirming) confirmation = null; }
+
+    private async Task Confirm()
+    {
+        if (confirmation is not { } action || confirming)
+            return;
+        confirming = true;
+        try { await action.Apply(); }
+        finally
+        {
+            confirming = false;
+            confirmation = null;
+        }
+    }
+
+    private void Ask(string title, string message, string accept, bool destructive, Action action) =>
+        confirmation = new(title, message, accept, destructive, () => { Workspace.Edit(action); return Task.CompletedTask; });
+
+    private void NewScene() => Ask("Nueva escena vacía", "Se reemplazará la escena activa. Guarda una copia en la biblioteca para conservarla.",
+        "Crear nueva escena", false, () => Workspace.Editor.Open(Scene.Create()));
+
+    private void ClearScene() => Ask("Vaciar escena", "Se eliminarán todas las cargas y sondas de la escena activa.",
+        "Vaciar escena", true, () => Workspace.Editor.ClearEntities(true));
+
+    private void ResetExperiment() => Ask("Reiniciar experiencia", "Se restaurará la plantilla en la escena activa. Las escenas guardadas se conservan.",
+        "Reiniciar experiencia", true, () => ExperimentCatalog.Reset(Workspace.Editor));
+
+    private void OpenExperiment(string key)
+    {
+        Workspace.Edit(() => Workspace.Editor.Open(ExperimentCatalog.OpenCopy(key)));
+        CloseModal();
+    }
+
+    private async Task ReadScene(IBrowserFile file)
+    {
+        if (file.Size > SceneJson.MaxBytes)
+        {
+            Workspace.Report("El archivo JSON supera el límite de 2 MiB.", error: true);
+            return;
+        }
+        try
+        {
+            var previous = Workspace.Editor.Snapshot;
+            await using var stream = file.OpenReadStream(SceneJson.MaxBytes);
+            var imported = (await SceneJson.ReadAsync(stream)).Copy();
+            Ask("Importar escena", $"¿Abrir «{imported.Name}» como copia y reemplazar la escena activa?", "Importar copia", false,
+                () =>
+                {
+                    if (!Workspace.Editor.TryReplace(previous, imported))
+                        throw new InvalidOperationException("La escena cambió durante la lectura. Vuelve a importar el archivo.");
+                });
+        }
+        catch (Exception error) when (error is SceneFormatException or IOException or JSException)
+        {
+            Workspace.Report(error.Message, error: true);
+        }
+    }
+
+    private async Task Export(string format)
+    {
+        var scene = Workspace.Scene;
+        try
+        {
+            if (format == "png" && canvas is not null)
+                await canvas.ExportAsync(scene.Name);
+            else if (format == "json")
+                await Download(scene.Name + ".json", "application/json", SceneJson.Encode(scene));
+            else if (format == "csv")
+                await Download(scene.Name + ".csv", "text/csv;charset=utf-8", ProbeCsv.Encode(scene));
+        }
+        catch (Exception error) when (error is JSException or SceneValidationException or InvalidOperationException)
+        {
+            Workspace.Report($"No se pudo exportar. {error.Message}", error: true);
+        }
+    }
+
+    private Task DownloadActiveGuide() =>
+        Workspace.Activity is { } item ? DownloadExperiment((item.Key, true)) : Task.CompletedTask;
+
+    private async Task DownloadExperiment((string Key, bool Guide) selection)
+    {
+        var package = ExperimentCatalog.CreatePackage(selection.Key);
+        var file = selection.Guide ? package.Guide : package.Scene;
+        await Download(file.FileName, file.ContentType, file.Content);
+    }
+
+    private async Task Download(string name, string type, byte[] bytes)
+    {
+        if (module is not null)
+            await module.InvokeVoidAsync("download", name, type, bytes);
+    }
+
+    private async Task ChangeTheme(string value)
+    {
+        theme = value;
+        if (browser is not null)
+            await browser.InvokeVoidAsync("setTheme", value);
+    }
+
+    private async Task ChangePresentation(CanvasPresentation value)
+    {
+        presentation = value;
+        if (module is not null)
+            await module.InvokeVoidAsync("writePresentation", value);
+    }
+
+    private async Task Install()
+    {
+        if (installable && browser is not null)
+            await browser.InvokeVoidAsync("install");
+        else
+            modal = Modal.Help;
+    }
+
+    private void Update() => confirmation = new("Actualizar aplicación",
+        "La escena activa se guardará para recuperarla tras recargar el laboratorio.", "Guardar y actualizar", false, async () =>
+        {
+            if (browser is not null && await Workspace.FlushAsync())
+            {
+                if (!await browser.InvokeAsync<bool>("activateUpdate"))
+                    Workspace.Report("La actualización ya no está disponible. Vuelve a abrir el laboratorio.");
+            }
+            else
+                Workspace.Report("No se pudo guardar la escena activa. Exporta el JSON antes de actualizar.", error: true);
+        });
+
+    public async ValueTask DisposeAsync()
+    {
+        Workspace.Changed -= Refresh;
+        if (browser is not null)
+        {
+            await browser.InvokeVoidAsync("dispose");
+            await browser.DisposeAsync();
+        }
+        self?.Dispose();
+        if (module is not null)
+            await module.DisposeAsync();
+    }
+}

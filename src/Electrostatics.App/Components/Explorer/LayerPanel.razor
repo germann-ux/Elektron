@@ -1,0 +1,99 @@
+<section class="layer-panel" aria-label="Capas científicas">
+    <h3 class="section-kicker">Capas científicas</h3>
+    @foreach (var item in LegendText.Layers)
+    {
+        <label class="layer-option">
+            <input type="checkbox" checked="@Display.EnabledLayers.HasFlag(item.Layer)"
+                   @onchange="@(e => Apply(d => d with { EnabledLayers = (bool)e.Value! ? d.EnabledLayers | item.Layer : d.EnabledLayers & ~item.Layer }))" />
+            <span class="legend-symbol @item.Style" aria-hidden="true">@item.Symbol</span>
+            <span>@item.Name</span>
+        </label>
+    }
+    <label class="layer-option"><input type="checkbox" checked="@Display.SnapToGrid"
+        @onchange="@(e => Apply(d => d with { SnapToGrid = (bool)e.Value! }))" /> Ajustar a cuadrícula</label>
+    <details class="settings-details">
+        <summary>Configuración de capas</summary>
+        @if (Display.EnabledLayers.HasFlag(Layer.VectorField))
+        {
+            <h4>Campo vectorial</h4>
+            <NumericUnitInput Label="Columnas de campo" Value="@Display.VectorColumns.ToString()" Committed="@(v => Apply(d => d with { VectorColumns = Count(v, "Columnas de campo") }))" />
+            <NumericUnitInput Label="Filas de campo" Value="@Display.VectorRows.ToString()" Committed="@(v => Apply(d => d with { VectorRows = Count(v, "Filas de campo") }))" />
+            <NumericUnitInput Label="Escala de campo" Unit="N/C" Value="@PhysicalText.Input(Display.FieldScale)"
+                              Committed="@(v => Apply(d => d with { FieldScale = PhysicalText.Parse(v, "Escala de campo") }))" />
+            <label class="numeric-input">Escala de flechas
+                <select value="@(Presentation.Logarithmic ? "log" : "linear")" @onchange="ChangeScale">
+                    <option value="log">Logarítmica</option>
+                    <option value="linear">Lineal con recorte</option>
+                </select>
+            </label>
+        }
+        @if (Display.EnabledLayers.HasFlag(Layer.FieldLines))
+        {
+            <NumericUnitInput Label="Semillas por carga" Value="@Display.SeedsPerCharge.ToString()"
+                              Committed="@(v => Apply(d => d with { SeedsPerCharge = Count(v, "Semillas por carga") }))" />
+        }
+        @if ((Display.EnabledLayers & (Layer.Equipotentials | Layer.PotentialMap)) != 0)
+        {
+            <h4>Retícula de potencial</h4>
+            <NumericUnitInput Label="Columnas de potencial" Value="@Display.PotentialColumns.ToString()" Committed="@(v => Apply(d => d with { PotentialColumns = Count(v, "Columnas de potencial") }))" />
+            <NumericUnitInput Label="Filas de potencial" Value="@Display.PotentialRows.ToString()" Committed="@(v => Apply(d => d with { PotentialRows = Count(v, "Filas de potencial") }))" />
+        }
+        @if (Display.EnabledLayers.HasFlag(Layer.Equipotentials))
+        {
+            <NumericUnitInput Label="Niveles en V (separados por espacios)" Value="@string.Join(" ", Display.ContourLevels.Select(PhysicalText.Input))"
+                              Committed="@(v => Apply(d => d with { ContourLevels = [.. v.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(x => PhysicalText.Parse(x, "Nivel equipotencial"))] }))" />
+            <button type="button" class="lab-btn" @onclick="DistributeContours">Distribuir niveles en la escala de V</button>
+        }
+        @if (Display.EnabledLayers.HasFlag(Layer.PotentialMap))
+        {
+            <NumericUnitInput Label="Potencial mínimo" Unit="V" Value="@PhysicalText.Input(Display.PotentialMin)"
+                              Committed="@(v => Apply(d => d with { PotentialMin = PhysicalText.Parse(v, "Potencial mínimo") }))" />
+            <NumericUnitInput Label="Potencial máximo" Unit="V" Value="@PhysicalText.Input(Display.PotentialMax)"
+                              Committed="@(v => Apply(d => d with { PotentialMax = PhysicalText.Parse(v, "Potencial máximo") }))" />
+            <label class="numeric-input">Opacidad del potencial (@Presentation.OpacityPercent %)
+                <input type="range" min="5" max="100" step="5" value="@Presentation.OpacityPercent" @onchange="ChangeOpacity" />
+            </label>
+        }
+        @if (Display.EnabledLayers.HasFlag(Layer.Forces))
+        {
+            <NumericUnitInput Label="Escala de fuerza" Unit="N" Value="@PhysicalText.Input(Display.ForceScale)"
+                              Committed="@(v => Apply(d => d with { ForceScale = PhysicalText.Parse(v, "Escala de fuerza") }))" />
+            <label class="layer-option"><input type="checkbox" checked="@Presentation.ForceContributions"
+                @onchange="@(e => PresentationChanged.InvokeAsync(Presentation with { ForceContributions = (bool)e.Value! }))" /> Dibujar contribuciones</label>
+            <label class="layer-option"><input type="checkbox" checked="@Presentation.ForceComponents"
+                @onchange="@(e => PresentationChanged.InvokeAsync(Presentation with { ForceComponents = (bool)e.Value! }))" /> Dibujar componentes X/Y</label>
+        }
+        <NumericUnitInput Label="Separación objetivo de cuadrícula" Unit="px" Value="@PhysicalText.Input(Display.GridTargetPixels)"
+                          Committed="@(v => Apply(d => d with { GridTargetPixels = PhysicalText.Parse(v, "Separación de cuadrícula") }))" />
+        <label class="numeric-input">Unidad de presentación de carga
+            <select value="@Display.ChargeUnit" @onchange="@(e => Apply(d => d with { ChargeUnit = Enum.Parse<ChargeUnit>(e.Value!.ToString()!) }))">
+                @foreach (var unit in Enum.GetValues<ChargeUnit>())
+                {
+                    <option value="@unit">@(ChargeUnits.Symbol(unit))</option>
+                }
+            </select>
+        </label>
+    </details>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public LabWorkspace Workspace { get; set; } = default!;
+    [Parameter, EditorRequired] public CanvasPresentation Presentation { get; set; } = new();
+    [Parameter] public EventCallback<CanvasPresentation> PresentationChanged { get; set; }
+    private DisplaySettings Display => Workspace.Scene.Display;
+    private void Apply(Func<DisplaySettings, DisplaySettings> change) => Workspace.Edit(() => Workspace.Editor.SetDisplay(change(Display)));
+    private Task ChangeScale(ChangeEventArgs e) =>
+        PresentationChanged.InvokeAsync(Presentation with { Logarithmic = e.Value?.ToString() == "log" });
+    private Task ChangeOpacity(ChangeEventArgs e) =>
+        PresentationChanged.InvokeAsync(Presentation with { OpacityPercent = int.Parse(e.Value!.ToString()!, CultureInfo.InvariantCulture) });
+    private void DistributeContours() => Apply(d =>
+    {
+        var half = Math.Clamp(d.ContourLevels.Length / 2, 2, (DisplaySettings.MaxContourLevels - 1) / 2);
+        var levels = Enumerable.Range(-half, 2 * half + 1).Select(i => i < 0
+            ? d.PotentialMin * Math.Pow(-i / (double)half, 1.35)
+            : d.PotentialMax * Math.Pow(i / (double)half, 1.35));
+        return d with { ContourLevels = [.. levels.Distinct()] };
+    });
+    private static int Count(string value, string label) => int.TryParse(value, out var result) ? result
+        : throw new SceneValidationException(label, $"{label}: escribe un número entero.");
+}

@@ -1,0 +1,35 @@
+<LabDialog Title="Biblioteca de experimentos" Closed="Closed">
+    @foreach (var item in ExperimentCatalog.All)
+    {
+        <section class="experiment-item">
+            <h3>@item.Original.Name</h3>
+            <p>@item.Guide.Objective</p>
+            @if (pending == item.Key)
+            {
+                <p>La copia reemplazará la escena activa. Puedes guardar el trabajo actual en la biblioteca antes de continuar.</p>
+                <div class="button-row">
+                    <button type="button" class="lab-btn lab-btn-primary" @onclick="() => OpenCopy.InvokeAsync(item.Key)">Confirmar apertura</button>
+                    <button type="button" class="lab-btn" @onclick="() => pending = null">Cancelar</button>
+                </div>
+            }
+            else
+            {
+                <div class="button-row">
+                    <IconButton Icon="flask-conical" Label="@($"Abrir copia de {item.Original.Name}")" Text="Abrir copia" Class="lab-btn-primary"
+                                Clicked="@(() => pending = item.Key)" />
+                    <IconButton Icon="file-json" Label="@($"Descargar escena de {item.Original.Name}")" Text="JSON" Class=""
+                                Clicked="@(() => Download.InvokeAsync((item.Key, false)))" />
+                    <IconButton Icon="book-open" Label="@($"Descargar guía de {item.Original.Name}")" Text="Guía" Class=""
+                                Clicked="@(() => Download.InvokeAsync((item.Key, true)))" />
+                </div>
+            }
+        </section>
+    }
+</LabDialog>
+
+@code {
+    [Parameter] public EventCallback Closed { get; set; }
+    [Parameter] public EventCallback<string> OpenCopy { get; set; }
+    [Parameter] public EventCallback<(string Key, bool Guide)> Download { get; set; }
+    private string? pending;
+}

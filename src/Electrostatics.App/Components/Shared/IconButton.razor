@@ -1,0 +1,18 @@
+<button type="button" class="lab-btn @Class" title="@Label" aria-label="@Label"
+        aria-pressed="@Pressed" disabled="@Disabled" @onclick="Clicked">
+    <Icon Name="@Icon" />
+    @if (Text is not null)
+    {
+        <span>@Text</span>
+    }
+</button>
+
+@code {
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public string? Class { get; set; } = "icon-button";
+    [Parameter] public string? Pressed { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback Clicked { get; set; }
+}

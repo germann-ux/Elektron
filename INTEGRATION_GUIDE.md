@@ -1,8 +1,8 @@
-# Guía de integración con la futura interfaz
+# Guía de integración
 
 ## Ciclo de vida
 
-`Electrostatics.App` registra `IWorkspaceStore` y `SceneLibrary` en el contenedor de Blazor. Crea un `SceneEditor` por espacio de edición. Antes de enlazar el autoguardado, consulta `ReadRecoveryAsync` y permite abrir la recuperación o comenzar otra escena. Mantén el `SceneAutosave` durante la sesión y libéralo con `await DisposeAsync()`. Borrar los datos del sitio puede eliminar tanto la biblioteca como la recuperación.
+`Electrostatics.App` registra `IWorkspaceStore`, `SceneLibrary` y `LabWorkspace` en el contenedor de Blazor. `LabWorkspace` crea un `SceneEditor` y consulta `ReadRecoveryAsync` antes de suscribirse al autoguardado. La pantalla deja elegir la recuperación o comenzar una escena vacía. En otro anfitrión, conserva `SceneAutosave` durante la sesión y libéralo con `await DisposeAsync()`. Borrar los datos del sitio puede eliminar la biblioteca y la recuperación.
 
 ```csharp
 using Electrostatics.Application.Persistence;
@@ -48,6 +48,7 @@ static async Task EditExample(SceneLibrary library, CancellationToken token)
 | `Guid Duplicate(Guid id, Vector2D position)`, `void Delete(Guid id)`, `bool ClearEntities(bool confirmed)` | El duplicado requiere una posición explícita. Vaciar la escena requiere confirmación del usuario. |
 | `ImmutableArray<SceneEntity> ListEntities()`, `void Select(Guid? id)`, `void Locate(Guid id)`, `void Frame(Viewport viewport, double padding = 32)` | La lista devuelve tipo, etiqueta, ID, coordenadas y carga opcional. Localizar centra y selecciona. |
 | `void Pan(Vector2D pixelDelta, Viewport viewport)`, `void ZoomAt(double factor, Vector2D anchor, Viewport viewport)`, `void RestoreOrigin()` | Los argumentos de entrada representan píxeles. La navegación actualiza la escena y conserva el historial de edición. `Camera.ToWorld` devuelve metros. `ResolvePointer` aplica ajuste a cuadrícula cuando está activo. |
+| `void Navigate(Camera camera)` | Confirma una cámara calculada con `Camera.Pan` y `Camera.ZoomAt` como una sola revisión sin historial de edición. El anfitrión puede validar el encuadre con `VisibleBounds`. |
 | `bool Undo()`, `bool Redo()`, `void Open(Scene scene)`, `void Replace(Scene scene)`, `bool TryReplace(SceneSnapshot expected, Scene scene)` | `Open` inicia otro historial. Las sustituciones son acciones reversibles. `TryReplace` devuelve `false` si la instantánea vigente cambió. |
 | `void Rename(string name)`, `void SetDisplay(DisplaySettings display)`, `void SetTool(SceneTool tool)` | Herramientas de selección, carga, sonda, panorámica y eliminación. La herramienta y la selección son transitorias. |
 
@@ -79,9 +80,9 @@ static LayerBatch? SampleLatest(SceneEditor editor, Viewport view, Guid? chargeI
 }
 ```
 
-Si la UI mantiene solicitudes solapadas, compara también con el ID de su última solicitud y cancela la anterior. Envía `ForceTargetId` únicamente si hay una carga seleccionada. Un ID de sonda o inexistente genera `KeyNotFoundException` si se solicita la capa de fuerzas. `RequestedLayers` limita el trabajo a la intersección con las capas activadas. El consumidor puede pedir subconjuntos separados durante la navegación y una actualización completa al finalizar una edición. En WebAssembly de un solo hilo, la ejecución síncrona bloquea el bucle durante el lote. La programación y el presupuesto de trabajo deberán verificarse durante la integración.
+Si la UI mantiene solicitudes solapadas, compara con el ID de su última solicitud y cancela la anterior. Envía `ForceTargetId` cuando hay una carga seleccionada. Un ID de sonda o inexistente genera `KeyNotFoundException` si se solicita la capa de fuerzas. `RequestedLayers` limita el trabajo a la intersección con las capas activadas. Blazor ejecuta el lote en un worker y usa una generación de transporte porque cruza el límite de referencia de `LayerBatch.Matches`. [Contrato y ciclo de vida del lienzo](docs/JS_INTEROP.md).
 
-La salida incluye metadatos para leyendas y para una futura composición PNG. Las referencias de flecha de campo y fuerza expresan la magnitud correspondiente a una unidad visual de longitud que define el consumidor. Usa `Grid.SpacingMeters` para marcas de escala y `Potential.Scale.Normalize` para mapear valores a la paleta. Respeta `Potential.Grid.IsCellExcluded`. Para líneas `AgainstField`, invierte el sentido de los indicadores sin cambiar el orden de sus datos almacenados. Conserva la orientación Y física al convertir a píxeles. [LayerSampler.cs](src/Electrostatics.Application/Layers/LayerSampler.cs) · [Readings.cs](src/Electrostatics.Core/Physics/Readings.cs).
+La salida incluye metadatos para leyendas y para el pie PNG. Las referencias de flecha indican la magnitud que corresponde a una longitud visual. Usa `Grid.SpacingMeters` para las marcas de la retícula, `Potential.Scale.Normalize` para mapear valores a la paleta y `Potential.Grid.IsCellExcluded` para omitir celdas. Para líneas `AgainstField`, invierte el sentido de los indicadores sin cambiar el orden de los puntos. Conserva la orientación Y física al proyectar. [LayerSampler.cs](src/Electrostatics.Application/Layers/LayerSampler.cs) · [Readings.cs](src/Electrostatics.Core/Physics/Readings.cs).
 
 ## Archivos, recuperación y actividades
 
