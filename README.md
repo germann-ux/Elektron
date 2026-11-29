@@ -1,51 +1,45 @@
 # Laboratorio virtual de electrostática
 
-Base de la aplicación definida en el SRS y el prompt de interfaz. La solución usa
-Blazor WebAssembly Standalone sobre .NET 10 y genera una PWA estática. Esta
-estructura inicial no implementa todavía el motor físico ni los flujos completos
-de la interfaz.
+Backend en C# y .NET 10 LTS para construir escenas de cargas puntuales y verificar resultados de campo, potencial, fuerza y energía. Incluye edición con historial, sondas, generación numérica de capas, cinco experiencias didácticas, biblioteca local y transferencia JSON y CSV. El punto de integración web es el proyecto Blazor WebAssembly Standalone de la solución. La verificación del producto publicado continúa con la integración visual.
 
-## Estructura
+## Entorno
 
-```text
-docs/
-  design/                  Prompt y decisiones de interfaz
-  requirements/            Especificación de requisitos (SRS)
-src/
-  Electrostatics.Core/     Dominio, unidades, validación y física en C#
-    Domain/Entities/       Cargas, sondas y otras entidades
-    Domain/Scenes/         Escena, cámara y configuración
-    Physics/               Campo, potencial, fuerza y energía
-    Units/                 Magnitudes y conversiones SI
-    Validation/            Reglas e invariantes del dominio
-  Electrostatics.App/      Aplicación Blazor WebAssembly y PWA
-    Components/            Componentes de interfaz por responsabilidad
-    Layout/, Pages/        Estructura inicial de Blazor
-    Services/              Escenas, persistencia, importación y preferencias
-    Interop/               Límites de interoperabilidad con JavaScript
-    wwwroot/               CSS, módulos JS, fuentes e iconos locales
-tests/
-  Electrostatics.Tests/    Pruebas xUnit del núcleo
-    Domain/
-    Physics/
-    Validation/
-Electrostatics.sln         Solución .NET
-```
+- SDK estable de .NET 10. `global.json` selecciona la última banda de características instalada dentro de 10.0.
+- Acceso a NuGet durante la restauración inicial de Blazor y xUnit.
+- Node.js y un ejecutable Chromium para la prueba opcional del módulo de almacenamiento en navegador.
 
-La escena y los cálculos físicos pertenecen a `Electrostatics.Core`. La
-aplicación consume ese núcleo; Canvas 2D y Pointer Events se integrarán mediante
-módulos JavaScript locales sin duplicar las ecuaciones físicas.
+## Compilación y pruebas
 
-## Comandos
+Ejecuta estos comandos desde la raíz del repositorio.
 
 ```powershell
 dotnet restore Electrostatics.sln
-dotnet build Electrostatics.sln
-dotnet test Electrostatics.sln
-dotnet run --project src/Electrostatics.App/Electrostatics.App.csproj
+dotnet build Electrostatics.sln --configuration Release --no-restore
+dotnet test Electrostatics.sln --configuration Release --no-build
 ```
 
-## Documentación de entrada
+La prueba del módulo LocalStorage usa un perfil Chromium temporal.
 
-- [SRS del laboratorio](docs/requirements/SRS_Laboratorio_Electrostatica.md)
-- [Prompt de implementación de interfaz](docs/design/Prompt_Implementacion_UI_Electrostatica.md)
+```powershell
+node tests/browser/workspace-storage-smoke.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+```
+
+La forma de ejecutar el backend en esta etapa es consumir sus bibliotecas desde C# o ejecutar las pruebas. [Ejemplos de consumo](INTEGRATION_GUIDE.md).
+
+## Estructura
+
+| Ruta | Responsabilidad |
+| --- | --- |
+| [Electrostatics.Core](src/Electrostatics.Core) | Dominio SI, validación, cámara, física y algoritmos numéricos. |
+| [Electrostatics.Application](src/Electrostatics.Application) | Editor, contratos para capas, catálogo didáctico, JSON, CSV, biblioteca y recuperación. |
+| [Electrostatics.Infrastructure](src/Electrostatics.Infrastructure) | Adaptador de archivo local para anfitriones .NET y pruebas de integración. |
+| [Electrostatics.App](src/Electrostatics.App) | Anfitrión Blazor preexistente y adaptador de almacenamiento del navegador. |
+| [Electrostatics.Tests](tests/Electrostatics.Tests) | Pruebas xUnit de dominio, física, aplicación e integración con archivo local. |
+| [tests/browser](tests/browser) | Prueba del módulo de almacenamiento en Chromium real. |
+
+## Documentación
+
+- [SRS 1.0 y criterios del producto](docs/requirements/SRS_Laboratorio_Electrostatica.md).
+- [Arquitectura](ARCHITECTURE.md) y [decisiones](docs/adr).
+- [Modelo físico](PHYSICAL_MODEL.md), [métodos numéricos](NUMERICAL_METHODS.md) y [modelo de datos](DATA_MODEL.md).
+- [Guía de integración](INTEGRATION_GUIDE.md), [trazabilidad](TRACEABILITY.md) e [informe de validación](VALIDATION_REPORT.md).

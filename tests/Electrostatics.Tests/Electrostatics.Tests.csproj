@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Electrostatics.Core\Electrostatics.Core.csproj" />
+    <ProjectReference Include="..\..\src\Electrostatics.Application\Electrostatics.Application.csproj" />
+    <ProjectReference Include="..\..\src\Electrostatics.Infrastructure\Electrostatics.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
