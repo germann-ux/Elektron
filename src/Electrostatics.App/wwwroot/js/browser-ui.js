@@ -22,7 +22,8 @@ export function readPresentation() {
         opacityPercent: Number.isInteger(saved.opacityPercent) && saved.opacityPercent >= 5 &&
             saved.opacityPercent <= 100 ? saved.opacityPercent : 45,
         forceContributions: saved.forceContributions !== false,
-        forceComponents: saved.forceComponents === true
+        forceComponents: saved.forceComponents === true,
+        showLabels: saved.showLabels !== false
     };
 }
 

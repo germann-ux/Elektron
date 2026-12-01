@@ -202,6 +202,12 @@ def full_flow(browser, url, server, update_directory, evidence):
     expect(page.locator(".legend-content")).to_contain_text("20 × 20")
     page.get_by_text("Leyenda científica", exact=True).click()
     page.get_by_text("Configuración de capas", exact=True).click()
+    labels_before = canvas_fingerprint(page)
+    labels = page.get_by_role("checkbox", name="Mostrar etiquetas sobre el lienzo", exact=True)
+    labels.uncheck()
+    assert labels_before != canvas_fingerprint(page)
+    labels.check()
+    assert labels_before == canvas_fingerprint(page)
     field_before = canvas_fingerprint(page)
     page.get_by_role("combobox", name="Escala de flechas").select_option("linear")
     assert canvas_fingerprint(page) != field_before

@@ -158,7 +158,7 @@ function tag(ctx, x, y, text, palette, border = palette.border, color = palette.
     ctx.fillText(text, x + 4, y);
 }
 
-function drawContours(ctx, contours, screen, width, height, palette) {
+function drawContours(ctx, contours, screen, width, height, palette, showLabels) {
     ctx.save();
     ctx.strokeStyle = palette.equipotential;
     ctx.lineWidth = 1.4;
@@ -173,7 +173,7 @@ function drawContours(ctx, contours, screen, width, height, palette) {
             if (!label && a.x > 40 && a.x < width - 85 && a.y > 42 && a.y < height - 40) label = a;
         }
         ctx.stroke();
-        if (label) {
+        if (label && showLabels) {
             ctx.setLineDash([]);
             tag(ctx, label.x, label.y, `${number(contour.volts)} V`, palette, palette.equipotential, palette.equipotential);
             ctx.lineWidth = 1.4;
@@ -233,7 +233,8 @@ function drawForces(ctx, layers, screen, palette, presentation) {
         const arrow = drawVector(ctx, value, layers.forceScale, screen, forceLimits);
         if (arrow) {
             ctx.setLineDash([]);
-            tag(ctx, arrow.end.x + 4, arrow.end.y + 10, `F(${value.label})`, palette, palette["force-component"]);
+            if (presentation.showLabels)
+                tag(ctx, arrow.end.x + 4, arrow.end.y + 10, `F(${value.label})`, palette, palette["force-component"]);
             ctx.strokeStyle = ctx.fillStyle = palette["force-component"];
         }
     }
@@ -255,7 +256,8 @@ function drawForces(ctx, layers, screen, palette, presentation) {
             ctx.stroke();
             ctx.setLineDash([]);
         }
-        tag(ctx, end.x + 5, end.y - 10, `|F| ${number(layers.force.magnitude)} N`, palette, palette["force-resultant"]);
+        if (presentation.showLabels)
+            tag(ctx, end.x + 5, end.y - 10, `|F| ${number(layers.force.magnitude)} N`, palette, palette["force-resultant"]);
     }
     ctx.restore();
 }
@@ -273,7 +275,7 @@ function markerPath(ctx, x, y, radius, probe) {
     }
 }
 
-function drawMarker(ctx, marker, p, selected, palette) {
+function drawMarker(ctx, marker, p, selected, palette, showLabels) {
     const { x, y } = p;
     const probe = marker.sign === null;
     const radius = probe ? 10 : 14;
@@ -304,8 +306,9 @@ function drawMarker(ctx, marker, p, selected, palette) {
         ctx.textBaseline = "middle";
         ctx.fillText("0", x, y);
     }
-    tag(ctx, x + radius + 5, y, marker.label + (marker.singular ? " · Indefinido" : ""), palette,
-        probe ? palette[tone] : palette.border, marker.singular ? palette.warning : palette.text);
+    if (showLabels)
+        tag(ctx, x + radius + 5, y, marker.label + (marker.singular ? " · Indefinido" : ""), palette,
+            probe ? palette[tone] : palette.border, marker.singular ? palette.warning : palette.text);
 }
 
 export function render(ctx, width, height, frame, batches, raster, preview, snap, palette, presentation) {
@@ -318,7 +321,7 @@ export function render(ctx, width, height, frame, batches, raster, preview, snap
     const lines = batches.get(8);
     drawPotential(ctx, scalar?.potential, screen, raster, presentation.opacityPercent / 100);
     drawGrid(ctx, regular?.grid, screen, width, height, palette);
-    if (scalar) drawContours(ctx, scalar.contours, screen, width, height, palette);
+    if (scalar) drawContours(ctx, scalar.contours, screen, width, height, palette, presentation.showLabels);
     if (lines) drawLines(ctx, lines.lines, screen, palette);
     if (regular) {
         const fieldLimits = { length: 21, cap: 32, centered: true,
@@ -333,7 +336,8 @@ export function render(ctx, width, height, frame, batches, raster, preview, snap
     }
     for (const marker of preview ?? frame.markers) {
         const p = screen(marker.position);
-        if (visible(p, width, height)) drawMarker(ctx, marker, p, marker.id === frame.selectedId, palette);
+        if (visible(p, width, height))
+            drawMarker(ctx, marker, p, marker.id === frame.selectedId, palette, presentation.showLabels);
     }
     if (snap) {
         const { x, y } = screen(snap);

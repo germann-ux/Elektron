@@ -13,6 +13,9 @@
         @onchange="@(e => Apply(d => d with { SnapToGrid = (bool)e.Value! }))" /> Ajustar a cuadrícula</label>
     <details class="settings-details">
         <summary>Configuración de capas</summary>
+        <label class="layer-option"><input type="checkbox" checked="@Presentation.ShowLabels"
+            @onchange="@(e => PresentationChanged.InvokeAsync(Presentation with { ShowLabels = (bool)e.Value! }))" />
+            Mostrar etiquetas sobre el lienzo</label>
         @if (Display.EnabledLayers.HasFlag(Layer.VectorField))
         {
             <h4>Campo vectorial</h4>

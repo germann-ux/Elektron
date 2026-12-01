@@ -7,7 +7,7 @@ export function attach(canvas, dotnet) {
     const batches = new Map();
     const pointers = new Map();
     let frame, preview, snap, potentialImage;
-    let presentation = { logarithmic: true, opacityPercent: 45, forceContributions: true, forceComponents: false };
+    let presentation = { logarithmic: true, opacityPercent: 45, forceContributions: true, forceComponents: false, showLabels: true };
     let palette = paletteFromCss();
     let width = 1, height = 1, scale = 1;
     let drawing = 0, flushing = 0, pendingNav, pendingPointer, pendingDrag;
